@@ -16,6 +16,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.42.1",
     "opentelemetry-sdk>=1.42.1",
     "python-dotenv>=1.2.2",
+    "rich>=15.0.0",
     "toolbox-adk>=1.2.0",
     "toolbox-core>=1.1.0",
     "toolbox-langchain>=1.2.0",

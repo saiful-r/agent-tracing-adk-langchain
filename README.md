@@ -70,6 +70,29 @@ This project's LangChain agent does flat tool-calling: one agent, one or
 more tool calls. This project's ADK agent does sub-agent delegation: a fixed
 four-stage pipeline where only one stage touches the database tool.
 
+## Try it in conversation
+
+Once you've seen a trace, you can also *talk* to each agent interactively and
+watch the mechanics live — each framework in its own natural interface (both
+local, no extra accounts). Start the two servers first
+(`bash scripts/run_mlflow.sh` and `bash scripts/run_toolbox.sh`), then:
+
+```bash
+bash scripts/run_langchain_tui.sh   # LangChain: terminal chat, shows each tool call as a step
+bash scripts/run_adk_web.sh         # ADK: adk's built-in web UI at http://127.0.0.1:8000 (pick "adk_agent")
+```
+
+- The **LangChain TUI** streams each tool call (name + args + result) as a
+  step, renders the answer as Markdown, and has **short-term memory** (ask a
+  follow-up like "What about France?" and it remembers). Every turn is traced
+  to the `data-query-langchain` experiment.
+- **`adk web`** gives a chat plus a built-in Events/Trace panel where you can
+  watch the `plan → fetch_data → analyze → format` sub-agents hand off.
+
+Full walkthrough — the memory/checkpointer code, the "step in chat ⇄ span in
+trace" mapping, and why there are two UIs instead of one — is in
+[`docs/learning/component-b-ui.md`](docs/learning/component-b-ui.md).
+
 ## Where to go next
 
 For the full side-by-side walkthrough — the exact tracing code, why it lives
