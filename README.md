@@ -1,0 +1,78 @@
+# Basic Chainlit App — MLflow Tracing Across Two Agent Frameworks
+
+This project is a hands-on lesson, not a production app. It teaches you how to
+add [MLflow](https://mlflow.org/) tracing to an LLM agent in two different
+frameworks — **Google ADK** and **LangChain** — so you can see, in a browser,
+exactly what the agent did: which tools it called, which sub-agents it
+delegated to, and what each model saw and returned.
+
+You do not need to know ADK or LangChain already. Both agents answer
+questions over the same small SQLite database (Northwind: customers, orders,
+products) using the same underlying tool. The point isn't the database — it's
+seeing the *same kind of question* produce two differently-shaped traces,
+and seeing how little code it takes to turn tracing on in each framework.
+
+## Prerequisites
+
+- [`uv`](https://docs.astral.sh/uv/) installed (manages the Python
+  environment and runs commands via `uv run`).
+- A `GOOGLE_API_KEY` in a `.env` file at the project root (used by both
+  agents to call Gemini models).
+- Nothing else to install by hand — the MCP Toolbox binary is downloaded
+  automatically the first time you run it (see below).
+
+## Fastest path to a first trace
+
+Run these in order (each `bash scripts/...` command blocks and keeps a
+server running, so use separate terminals or background them):
+
+```bash
+bash scripts/run_mlflow.sh      # MLflow UI at http://127.0.0.1:5001
+bash scripts/run_toolbox.sh     # DB tools at http://127.0.0.1:5000 (self-installs binary)
+uv run python -m src.langchain_agent.run_traced "How many customers are in Germany?"
+uv run python -m src.adk_agent.run_traced   "Which country has the most customers?"
+# open http://127.0.0.1:5001 -> experiments data-query-langchain / workflow-adk
+```
+
+- `scripts/run_mlflow.sh` starts the MLflow tracking server on port 5001.
+  This is where traces are recorded and where you view them.
+- `scripts/run_toolbox.sh` starts the
+  [MCP Toolbox for Databases](https://github.com/googleapis/genai-toolbox)
+  server on port 5000. On first run it downloads the `toolbox` binary into
+  `bin/` — no manual install step needed. It exposes the Northwind database
+  as callable tools (e.g. `list-customers-by-country`) over MCP.
+- The two `run_traced` commands each ask a real question, print the final
+  answer to your terminal, and log a full trace to MLflow under a
+  framework-specific experiment (`data-query-langchain` or `workflow-adk`).
+- Open the MLflow UI, pick the matching experiment, and click into the trace
+  to see the timeline of spans — LLM calls, tool calls, and (for ADK)
+  sub-agent invocations.
+
+## A few concepts, framework-neutral
+
+If you're new to LLM agent frameworks, here's the minimum vocabulary you
+need before reading the trace:
+
+- **Agent** — an LLM wrapped with instructions and (optionally) tools, that
+  decides what to do next based on the conversation so far, rather than
+  following a fixed script.
+- **Tool call** — the agent hands control to a plain function (here, a
+  database query) to get real data it can't know on its own, then reads the
+  result and continues. In a trace, a tool call shows up as its own span
+  with inputs and outputs.
+- **Sub-agent / delegation** — instead of one agent doing everything, a
+  parent agent (or a fixed workflow) hands the conversation to a *different*
+  agent for part of the task, then picks up the result. In a trace, this
+  shows up as a nested span for each sub-agent, each with its own LLM calls
+  (and possibly its own tool calls) inside it.
+
+This project's LangChain agent does flat tool-calling: one agent, one or
+more tool calls. This project's ADK agent does sub-agent delegation: a fixed
+four-stage pipeline where only one stage touches the database tool.
+
+## Where to go next
+
+For the full side-by-side walkthrough — the exact tracing code, why it lives
+in the runner and not the agent, and what each trace shape looks like span
+by span — see
+[`docs/learning/component-a-tracing.md`](docs/learning/component-a-tracing.md).
