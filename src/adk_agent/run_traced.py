@@ -1,10 +1,7 @@
 # src/adk_agent/run_traced.py
-import os
-os.environ.setdefault("MLFLOW_USE_DEFAULT_TRACER_PROVIDER", "false")
-
 import asyncio
 import sys
-from src.shared.mlflow_setup import trace_adk
+from src.shared.otel_setup import setup_adk_tracing
 
 def _run(question: str) -> None:
     from google.adk.runners import Runner
@@ -31,9 +28,15 @@ def _run(question: str) -> None:
     asyncio.run(go())
 
 def main() -> None:
-    trace_adk()
+    setup_adk_tracing()
     q = " ".join(sys.argv[1:]) or "Which country has the most customers?"
     _run(q)
+    # Short-lived CLI: force-flush and shut down the tracer provider so
+    # SimpleSpanProcessor's synchronous exports aren't dropped on exit.
+    from opentelemetry import trace
+    provider = trace.get_tracer_provider()
+    provider.force_flush()
+    provider.shutdown()
 
 if __name__ == "__main__":
     main()
