@@ -1,5 +1,14 @@
 # MLflow Tracing Patterns for ADK & LangChain — Implementation Plan (learning-first, layered)
 
+> **⚠️ Historical planning doc — Component B was re-scoped (2026-07-15).** This
+> plan describes Component B as a single **Chainlit** UI. We did **not** build
+> that: Chainlit was dropped in favor of ADK's built-in `adk web` plus a small
+> LangChain Rich terminal chat (`src/langchain_agent/tui.py`) — each framework
+> in its own natural, fully-local interface. See
+> [`docs/learning/component-b-ui.md`](../../learning/component-b-ui.md) for what
+> actually shipped and why. Component A and the foundation match this plan;
+> Component C (A2A) remains unbuilt/optional.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship a learning artifact that teaches a code-literate colleague (who uses neither framework) how to add MLflow tracing to a Google ADK agent and a LangChain agent, lets them try each in conversation, and lets them watch tool calling and sub-agent delegation happen — live and in the trace. Built as three stackable components (A→B→C), each independently runnable and each shipping its own README.

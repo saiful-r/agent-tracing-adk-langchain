@@ -1,12 +1,11 @@
 [project]
-name = "45-basic-chainlit-app"
+name = "agent-tracing-adk-langchain"
 version = "0.1.0"
-description = "Add your description here"
+description = "Teaching artifact: MLflow tracing for LLM agents across Google ADK and LangChain, side by side."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "a2a-sdk>=1.1.0",
-    "chainlit>=2.11.1",
     "google-adk>=2.4.0",
     "langchain>=1.3.13",
     "langchain-google-genai>=4.2.7",

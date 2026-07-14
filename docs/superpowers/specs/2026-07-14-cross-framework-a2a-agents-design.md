@@ -3,6 +3,12 @@
 **Date:** 2026-07-14
 **Status:** Approved — re-scoped 2026-07-14 to a learning-first, three-component deliverable.
 
+> **⚠️ Component B re-scoped (2026-07-15):** the "Chainlit UI" described below was
+> **not** built. Component B shipped instead as ADK's built-in `adk web` + a
+> small LangChain Rich terminal chat (each framework in its own local interface;
+> Chainlit dropped, LangGraph Studio avoided because it needs a LangSmith login).
+> See [`docs/learning/component-b-ui.md`](../../learning/component-b-ui.md).
+
 ## What we are shipping (authoritative)
 
 A **teaching artifact** that shows a code-literate colleague — who uses **neither**

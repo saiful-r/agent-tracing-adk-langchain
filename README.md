@@ -1,4 +1,4 @@
-# Basic Chainlit App — MLflow Tracing Across Two Agent Frameworks
+# MLflow Tracing Across Two Agent Frameworks — Google ADK & LangChain
 
 This project is a hands-on lesson, not a production app. It teaches you how to
 add [MLflow](https://mlflow.org/) tracing to an LLM agent in two different
