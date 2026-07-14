@@ -1,0 +1,37 @@
+sources:
+  northwind:
+    kind: sqlite
+    database: ./data/northwind.sqlite
+tools:
+  search-products:
+    kind: sqlite-sql
+    source: northwind
+    description: Search products by name substring.
+    parameters:
+      - name: q
+        type: string
+        description: name substring
+    statement: SELECT ProductID, ProductName, UnitPrice FROM Products WHERE ProductName LIKE '%' || $1 || '%' LIMIT 25;
+  list-customers-by-country:
+    kind: sqlite-sql
+    source: northwind
+    description: List customers in a country.
+    parameters:
+      - name: country
+        type: string
+        description: country name
+    statement: SELECT CustomerID, CompanyName, City FROM Customers WHERE Country = $1 LIMIT 50;
+  get-order-details:
+    kind: sqlite-sql
+    source: northwind
+    description: Line items for an order id.
+    parameters:
+      - name: order_id
+        type: integer
+        description: order id
+    statement: SELECT ProductID, UnitPrice, Quantity, Discount FROM "Order Details" WHERE OrderID = $1;
+toolsets:
+  northwind:
+    - search-products
+    - list-customers-by-country
+    - get-order-details
