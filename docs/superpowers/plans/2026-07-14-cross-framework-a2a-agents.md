@@ -1,409 +1,93 @@
-# Cross-framework A2A Agents Implementation Plan
+# MLflow Tracing Patterns for ADK & LangChain — Implementation Plan (learning-first, layered)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a reference app where a Google ADK workflow orchestrator and a LangChain data-query agent interoperate over the A2A protocol, share one MCP-Toolbox DB tool layer (Northwind SQLite), are traced per-agent in MLflow (:5001), and are surfaced through a single Chainlit UI with three chat profiles.
+**Goal:** Ship a learning artifact that teaches a code-literate colleague (who uses neither framework) how to add MLflow tracing to a Google ADK agent and a LangChain agent, lets them try each in conversation, and lets them watch tool calling and sub-agent delegation happen — live and in the trace. Built as three stackable components (A→B→C), each independently runnable and each shipping its own README.
 
-**Architecture:** Each agent is an isolated, standalone-runnable package. LangChain (LangGraph `create_react_agent`) is the data-query specialist and is also wrapped as an A2A server. ADK (`SequentialAgent`) is the orchestrator and, in combined mode, calls the LangChain agent via `RemoteA2aAgent`. Tracing lives in the runner/caller layer only — agent definition files stay framework-pure.
+**Architecture:** Shared foundation (config, DB, `mlflow_setup.py` helpers, MCP Toolbox tools over Northwind SQLite) already built. **Component A:** two standalone traced agents (LangChain = tool calling; ADK `SequentialAgent` = sub-agent calling), each tracing to its own MLflow experiment, plus a side-by-side learning README. **Component B:** one Chainlit UI with 2 profiles that surfaces each tool call / sub-agent step as a `cl.Step`. **Component C (optional top layer):** LangChain wrapped as an A2A server, ADK combined mode via `RemoteA2aAgent`, a third Chainlit profile, two traces per turn. Tracing lives only in runner/caller layers — `agent.py` files stay framework-pure.
 
-**Tech Stack:** Python 3.13, uv, Google ADK, LangChain + LangGraph, `toolbox-core`/`toolbox-langchain`, `genai-toolbox` server, `a2a` SDK, MLflow, Chainlit, Gemini (`gemini-3.5-flash`, `gemini-3.1-flash-lite`), SQLite (Northwind).
+**Tech Stack:** Python 3.13, uv, Google ADK, LangChain + LangGraph, `toolbox-core`/`toolbox-langchain`, `toolbox` server binary v1.6.0, `a2a` SDK, MLflow, Chainlit, Gemini (`gemini-3.5-flash`, `gemini-3.1-flash-lite`), SQLite (Northwind).
 
 ## Global Constraints
 
 - Python `>=3.13`; dependency management via `uv` (`uv add`, `uv run`).
+- **Learning is a shipped deliverable.** Audience uses neither framework but is fluent in code: READMEs explain what an agent / tool call / sub-agent is and how *that framework* expresses it, with real copyable code. No framework knowledge assumed.
 - MLflow tracking URI: `http://127.0.0.1:5001`.
-- **Agent definition files (`*/agent.py`) MUST contain NO MLflow code.** Tracing is enabled only in runner/caller modules.
+- **Agent definition files (`*/agent.py`) MUST contain NO MLflow code.** Tracing is enabled only in runner/caller modules. This separation is the lesson — keep it visible.
 - **Do NOT use `mlflow.google_adk.autolog()`** — it does not exist.
 - ADK tracing: set `MLFLOW_USE_DEFAULT_TRACER_PROVIDER=false` **before** `import mlflow`, then `mlflow.tracing.set_destination(MlflowExperimentLocation(exp_id))`.
 - LangChain tracing: `mlflow.langchain.autolog()`.
 - Per-agent experiments: `data-query-langchain`, `workflow-adk`.
-- DB tools are **read-only**, parameterized SQL only.
+- **Observability of mechanics:** tool-call and sub-agent spans must be visible in traces; in the Chainlit UI (Component B/C) each tool call and sub-agent step is rendered as a `cl.Step`.
+- DB tools are **read-only**, parameterized SQL only. (Toolbox default MCP annotations mark `sqlite-sql` tools `destructiveHint:true`; statements are SELECT-only so read-only in practice — leave as-is and note in README unless it harms the demo.)
 - Models: `gemini-3.5-flash` (reasoning), `gemini-3.1-flash-lite` (plan/format). Validate exact IDs via live API before first agent run.
 - No LiteLLM gateway / cost-span-processor — call Gemini directly (`GOOGLE_API_KEY`/`GEMINI_API_KEY`).
 - **Build subagent model:** implement with Sonnet (efficient); the orchestrator (Opus) reviews between tasks.
-- **Doc-verify steps are mandatory, not optional** — for tasks marked `[DOC-VERIFY]`, fetch the cited URL and implement to the current API before writing code.
+- **Doc-verify steps are mandatory** — for `[DOC-VERIFY]` tasks, fetch the cited URL and implement to the current API before writing code.
 
 ---
 
 ## File Structure
 
 ```
-pyproject.toml                 # deps
-.env.example                   # GOOGLE_API_KEY, ports
-data/northwind.sqlite          # generated
+pyproject.toml                 # deps                                        [DONE]
+.env.example                   # keys, ports                                 [DONE]
+data/northwind.sqlite          # generated, gitignored                       [DONE]
+bin/toolbox                    # v1.6.0, gitignored, self-bootstrapped       [DONE]
 src/
-  shared/
-    __init__.py
-    config.py                  # model ids, ports, uris, experiment names
-    db.py                      # Northwind bootstrap + verify
-    mlflow_setup.py            # trace_langchain(), trace_adk() helpers
-  toolbox/
-    tools.yaml                 # MCP Toolbox tool defs (Northwind)
+  shared/{config,db,mlflow_setup}.py   # foundation                          [DONE]
+  toolbox/tools.yaml                   # MCP Toolbox tools (Northwind)        [DONE]
   langchain_agent/
     __init__.py
-    agent.py                   # build_agent() -> compiled graph; NO mlflow
-    run_traced.py              # standalone runner + autolog
-    a2a_server.py              # expose agent as A2A server
+    agent.py                   # build_agent() -> compiled graph; NO mlflow  [Comp A]
+    run_traced.py              # standalone runner + autolog                 [Comp A]
+    a2a_server.py              # expose agent as A2A server                  [Comp C]
   adk_agent/
     __init__.py
-    agent.py                   # root_agent SequentialAgent; NO mlflow
-    remote.py                  # build_remote_data_agent() -> RemoteA2aAgent
-    run_traced.py              # standalone runner + set_destination
+    agent.py                   # root_agent SequentialAgent; NO mlflow       [Comp A]
+    run_traced.py              # standalone runner + set_destination         [Comp A]
+    remote.py                  # build_remote_data_agent() -> RemoteA2aAgent [Comp C]
   chainlit_app/
-    app.py                     # 3 chat profiles
+    app.py                     # 2 profiles (Comp B) + Combined (Comp C)
     chainlit.md
 scripts/
-  run_mlflow.sh
-  run_toolbox.sh
-  run_a2a_server.sh
-  run_chainlit.sh
-  run_all.sh
+  run_mlflow.sh                                                              [DONE]
+  run_toolbox.sh                                                             [DONE]
+  run_chainlit.sh                                                           [Comp B]
+  run_local.sh                 # mlflow + toolbox + chainlit                [Comp B]
+  run_a2a_server.sh                                                         [Comp C]
+  run_all.sh                   # + a2a server                              [Comp C]
 tests/
-  test_db.py
-  test_config.py
-  test_toolbox_tools.py
-  test_langchain_agent.py
-  test_adk_agent.py
-  test_a2a_roundtrip.py
+  test_{db,config}.py                                                        [DONE]
+  test_toolbox_tools.py                                                      [Comp A]
+  test_langchain_agent.py                                                    [Comp A]
+  test_adk_agent.py                                                          [Comp A]
+  test_a2a_roundtrip.py                                                      [Comp C]
+README.md                      # top-level "start here"                     [Comp A+]
+docs/superpowers/{specs,plans}/
 ```
 
 ---
 
-# PHASE 1 — LangChain data-query agent, standalone (Toolbox + MLflow)
+## Foundation — Tasks 1–5 (DONE, do not re-dispatch)
 
-Deliverable at phase end: `uv run python -m src.langchain_agent.run_traced "question"` answers a Northwind question using Toolbox tools, with a trace in the `data-query-langchain` experiment.
+These are complete and committed on branch `feat/cross-framework-a2a-agents`. Full original TDD detail is in git history and `.superpowers/sdd/progress.md`.
 
-## Sprint 1.1 — Project setup & shared infra
+- **Task 1** (`3baaa5a`): dependencies + `.env.example` + `.gitignore`.
+- **Task 2** (`ac6eef6`): `src/shared/config.py` (model ids, uris, ports, experiment names, `DB_PATH`).
+- **Task 3** (`f846020`): `src/shared/db.py` — `ensure_db()` / `list_tables()` over Northwind SQLite.
+- **Task 4** (`74992b3`): `src/shared/mlflow_setup.py` — `trace_langchain()` / `trace_adk()`. **The core lesson in code.**
+- **Task 5** (`f7718df`): `src/toolbox/tools.yaml` (3 read-only tools) + `scripts/run_toolbox.sh` (self-bootstraps `toolbox` v1.6.0 into gitignored `bin/`) + `scripts/run_mlflow.sh`. Live-verified.
 
-### Task 1: Dependencies & env scaffold
+Interfaces later tasks consume: `config.{MODEL_REASONING,MODEL_LITE,TRACKING_URI,EXPERIMENT_LANGCHAIN,EXPERIMENT_ADK,TOOLBOX_URL,A2A_SERVER_URL,DB_PATH}`; `mlflow_setup.trace_langchain() -> None`, `mlflow_setup.trace_adk() -> str`; a running Toolbox at `TOOLBOX_URL` exposing toolset `northwind` with `search-products` / `list-customers-by-country` / `get-order-details` over `/mcp` JSON-RPC. Health: root `/` returns 200 when ready; start via `bash scripts/run_toolbox.sh`.
 
-**Files:**
-- Modify: `pyproject.toml`
-- Create: `.env.example`, `.gitignore` (append)
+---
 
-- [ ] **Step 1: Add dependencies**
+# COMPONENT A — Traced standalone agents (the lesson core)
 
-Run:
-```bash
-uv add mlflow chainlit google-adk langchain langgraph langchain-google-genai \
-       toolbox-core toolbox-langchain a2a-sdk python-dotenv
-```
-Expected: resolves and writes to `pyproject.toml`. If any package name 404s, search PyPI for the current name (e.g. `a2a-sdk` vs `a2a`) and adjust.
+**Deliverable:** `uv run python -m src.langchain_agent.run_traced "question"` and `uv run python -m src.adk_agent.run_traced "question"` each answer a Northwind question and emit a trace to their own experiment; a README shows the two tracing patterns side by side.
 
-- [ ] **Step 2: Create `.env.example`**
-
-```
-GOOGLE_API_KEY=your-gemini-api-key
-GEMINI_API_KEY=your-gemini-api-key
-MLFLOW_TRACKING_URI=http://127.0.0.1:5001
-TOOLBOX_URL=http://127.0.0.1:5000
-A2A_SERVER_URL=http://127.0.0.1:9999
-```
-
-- [ ] **Step 3: Append to `.gitignore`**
-
-```
-.env
-data/northwind.sqlite
-mlruns/
-.chainlit/
-__pycache__/
-```
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add pyproject.toml .env.example .gitignore
-git commit -m "chore: add deps and env scaffold"
-```
-
-### Task 2: Shared config module
-
-**Files:**
-- Create: `src/__init__.py`, `src/shared/__init__.py`, `src/shared/config.py`
-- Test: `tests/test_config.py`
-
-**Interfaces:**
-- Produces: `config.MODEL_REASONING: str`, `config.MODEL_LITE: str`, `config.TRACKING_URI: str`, `config.EXPERIMENT_LANGCHAIN: str`, `config.EXPERIMENT_ADK: str`, `config.TOOLBOX_URL: str`, `config.A2A_SERVER_URL: str`, `config.DB_PATH: pathlib.Path`.
-
-- [ ] **Step 1: Write the failing test**
-
-```python
-# tests/test_config.py
-from src.shared import config
-
-def test_config_values():
-    assert config.TRACKING_URI == "http://127.0.0.1:5001"
-    assert config.EXPERIMENT_LANGCHAIN == "data-query-langchain"
-    assert config.EXPERIMENT_ADK == "workflow-adk"
-    assert "flash" in config.MODEL_REASONING
-    assert "lite" in config.MODEL_LITE
-    assert config.DB_PATH.name == "northwind.sqlite"
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `uv run pytest tests/test_config.py -v`
-Expected: FAIL (module not found)
-
-- [ ] **Step 3: Write implementation**
-
-```python
-# src/shared/config.py
-import os
-from pathlib import Path
-from dotenv import load_dotenv
-
-load_dotenv()
-
-MODEL_REASONING = os.getenv("MODEL_REASONING", "gemini-3.5-flash")
-MODEL_LITE = os.getenv("MODEL_LITE", "gemini-3.1-flash-lite")
-
-TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5001")
-EXPERIMENT_LANGCHAIN = "data-query-langchain"
-EXPERIMENT_ADK = "workflow-adk"
-
-TOOLBOX_URL = os.getenv("TOOLBOX_URL", "http://127.0.0.1:5000")
-A2A_SERVER_URL = os.getenv("A2A_SERVER_URL", "http://127.0.0.1:9999")
-
-DB_PATH = Path(__file__).resolve().parents[2] / "data" / "northwind.sqlite"
-```
-
-Also create empty `src/__init__.py` and `src/shared/__init__.py`.
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `uv run pytest tests/test_config.py -v`
-Expected: PASS
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/__init__.py src/shared/__init__.py src/shared/config.py tests/test_config.py
-git commit -m "feat: shared config module"
-```
-
-### Task 3: Northwind DB bootstrap
-
-**Files:**
-- Create: `src/shared/db.py`
-- Test: `tests/test_db.py`
-
-**Interfaces:**
-- Produces: `db.ensure_db() -> Path` (idempotent; downloads/builds Northwind SQLite at `config.DB_PATH`), `db.list_tables() -> list[str]`.
-
-- [ ] **Step 1: Write the failing test**
-
-```python
-# tests/test_db.py
-from src.shared import db
-
-def test_ensure_db_creates_file_and_tables():
-    path = db.ensure_db()
-    assert path.exists()
-    tables = db.list_tables()
-    assert "Products" in tables or "products" in tables
-    assert "Customers" in tables or "customers" in tables
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `uv run pytest tests/test_db.py -v`
-Expected: FAIL
-
-- [ ] **Step 3: [DOC-VERIFY] Choose a Northwind SQLite source and implement**
-
-Use a well-known Northwind SQLite. Preferred: the `jpwhite3/northwind-SQLite3` `dist/northwind.db` (MIT). Fetch the raw file into `config.DB_PATH`. Implement `ensure_db()` to download once (skip if present) and `list_tables()` via `sqlite3`. If the download host is unreachable at build time, fall back to generating a minimal Products/Customers/Orders/Order Details schema with a few seeded rows so tests and demos still run — document which path was taken in a module docstring.
-
-```python
-# src/shared/db.py  (skeleton — fill download URL after verifying it resolves)
-import sqlite3
-import urllib.request
-from pathlib import Path
-from src.shared.config import DB_PATH
-
-NORTHWIND_URL = "https://raw.githubusercontent.com/jpwhite3/northwind-SQLite3/main/dist/northwind.db"
-
-def ensure_db() -> Path:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if not DB_PATH.exists():
-        urllib.request.urlretrieve(NORTHWIND_URL, DB_PATH)
-    return DB_PATH
-
-def list_tables() -> list[str]:
-    with sqlite3.connect(ensure_db()) as conn:
-        rows = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        ).fetchall()
-    return [r[0] for r in rows]
-```
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `uv run pytest tests/test_db.py -v`
-Expected: PASS
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/shared/db.py tests/test_db.py
-git commit -m "feat: Northwind SQLite bootstrap"
-```
-
-### Task 4: MLflow tracing helpers
-
-**Files:**
-- Create: `src/shared/mlflow_setup.py`
-- Test: `tests/test_config.py` (extend — import-only smoke)
-
-**Interfaces:**
-- Produces: `mlflow_setup.trace_langchain() -> None` (sets uri+experiment, calls `mlflow.langchain.autolog()`), `mlflow_setup.trace_adk() -> str` (sets env+uri+experiment, calls `set_destination`, returns experiment_id). **`trace_adk` must be importable without importing mlflow at module top-level in agent code** — env var is set inside the function before `import mlflow`.
-
-- [ ] **Step 1: Write the failing test**
-
-```python
-# add to tests/test_config.py
-def test_mlflow_helpers_importable():
-    from src.shared import mlflow_setup
-    assert callable(mlflow_setup.trace_langchain)
-    assert callable(mlflow_setup.trace_adk)
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `uv run pytest tests/test_config.py::test_mlflow_helpers_importable -v`
-Expected: FAIL
-
-- [ ] **Step 3: Write implementation**
-
-```python
-# src/shared/mlflow_setup.py
-import os
-from src.shared import config
-
-def trace_langchain() -> None:
-    import mlflow
-    mlflow.set_tracking_uri(config.TRACKING_URI)
-    mlflow.set_experiment(config.EXPERIMENT_LANGCHAIN)
-    mlflow.langchain.autolog()
-
-def trace_adk() -> str:
-    # MUST be set before importing mlflow so MLflow claims the OTel provider.
-    os.environ.setdefault("MLFLOW_USE_DEFAULT_TRACER_PROVIDER", "false")
-    import mlflow
-    from mlflow.entities import MlflowExperimentLocation
-    mlflow.set_tracking_uri(config.TRACKING_URI)
-    exp = mlflow.set_experiment(config.EXPERIMENT_ADK)
-    mlflow.tracing.set_destination(MlflowExperimentLocation(exp.experiment_id))
-    return exp.experiment_id
-```
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `uv run pytest tests/test_config.py::test_mlflow_helpers_importable -v`
-Expected: PASS
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/shared/mlflow_setup.py tests/test_config.py
-git commit -m "feat: per-agent MLflow tracing helpers"
-```
-
-## Sprint 1.2 — MCP Toolbox tool layer
-
-### Task 5: `tools.yaml` + Toolbox run script
-
-**Files:**
-- Create: `src/toolbox/tools.yaml`, `scripts/run_toolbox.sh`, `scripts/run_mlflow.sh`
-
-**Interfaces:**
-- Produces: a running Toolbox server at `TOOLBOX_URL` exposing a toolset named `northwind` with tools: `search-products`, `get-order-details`, `list-customers-by-country`, `run-readonly-sql`.
-
-- [ ] **Step 1: [DOC-VERIFY] Confirm `genai-toolbox` config + install**
-
-Fetch `https://adk.dev/integrations/mcp-toolbox-for-databases/index.md` and the Toolbox `tools.yaml` reference for the **sqlite** source. Confirm the `sources`/`tools`/`toolsets` schema and how to run the binary (release binary vs `docker run`).
-
-- [ ] **Step 2: Write `tools.yaml`** (adjust keys to the verified schema)
-
-```yaml
-sources:
-  northwind:
-    kind: sqlite
-    database: ./data/northwind.sqlite
-tools:
-  search-products:
-    kind: sqlite-sql
-    source: northwind
-    description: Search products by name substring.
-    parameters:
-      - name: q
-        type: string
-        description: name substring
-    statement: SELECT ProductID, ProductName, UnitPrice FROM Products WHERE ProductName LIKE '%' || $1 || '%' LIMIT 25;
-  list-customers-by-country:
-    kind: sqlite-sql
-    source: northwind
-    description: List customers in a country.
-    parameters:
-      - name: country
-        type: string
-        description: country name
-    statement: SELECT CustomerID, CompanyName, City FROM Customers WHERE Country = $1 LIMIT 50;
-  get-order-details:
-    kind: sqlite-sql
-    source: northwind
-    description: Line items for an order id.
-    parameters:
-      - name: order_id
-        type: integer
-        description: order id
-    statement: SELECT ProductID, UnitPrice, Quantity, Discount FROM "Order Details" WHERE OrderID = $1;
-  run-readonly-sql:
-    kind: sqlite-sql
-    source: northwind
-    description: Run a read-only SELECT statement.
-    parameters:
-      - name: sql
-        type: string
-        description: a single SELECT statement
-    statement: $1
-toolsets:
-  northwind:
-    - search-products
-    - list-customers-by-country
-    - get-order-details
-    - run-readonly-sql
-```
-> Note: if the verified schema does not support raw-statement passthrough for `run-readonly-sql`, drop that tool and rely on the three parameterized tools.
-
-- [ ] **Step 3: Write `scripts/run_toolbox.sh`** (adjust to verified run method)
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-# Requires the `toolbox` binary on PATH (see run script from DOC-VERIFY step).
-exec toolbox --tools-file src/toolbox/tools.yaml --port 5000
-```
-
-- [ ] **Step 4: Write `scripts/run_mlflow.sh`**
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-exec uv run mlflow server --host 127.0.0.1 --port 5001
-```
-
-- [ ] **Step 5: Manual verification**
-
-Start MLflow (`bash scripts/run_mlflow.sh`) and Toolbox (`bash scripts/run_toolbox.sh`) in two terminals. Confirm `curl http://127.0.0.1:5000/` (or the verified health path) responds. Record the exact health path in a comment.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add src/toolbox/tools.yaml scripts/run_toolbox.sh scripts/run_mlflow.sh
-git commit -m "feat: MCP Toolbox tools.yaml + run scripts"
-```
+## Sprint A.1 — Toolbox contract + LangChain agent
 
 ### Task 6: Toolbox tool contract test
 
@@ -415,7 +99,7 @@ git commit -m "feat: MCP Toolbox tools.yaml + run scripts"
 
 - [ ] **Step 1: [DOC-VERIFY] Confirm `toolbox-core` client API**
 
-Fetch `https://docs.langchain.com/oss/python/integrations/tools/mcp_toolbox` and the `toolbox-core` README to confirm how to load a toolset (`ToolboxSyncClient(url).load_toolset("northwind")`) and invoke a tool.
+Fetch `https://docs.langchain.com/oss/python/integrations/tools/mcp_toolbox` and the `toolbox-core` README to confirm how to load a toolset (`ToolboxSyncClient(url).load_toolset("northwind")`) and invoke a tool. Start the server first: `bash scripts/run_toolbox.sh` (backgrounded).
 
 - [ ] **Step 2: Write the test (skips if Toolbox not running)**
 
@@ -441,10 +125,7 @@ def test_load_toolset_and_call():
     assert "search-products" in names or "search_products" in names
 ```
 
-- [ ] **Step 3: Run test**
-
-Run: `uv run pytest tests/test_toolbox_tools.py -v` (with Toolbox running)
-Expected: PASS (or SKIP if server down — start it and re-run once to confirm PASS)
+- [ ] **Step 3: Run test** — `uv run pytest tests/test_toolbox_tools.py -v` with Toolbox running. Expected: PASS (SKIP if server down — start it and re-run once to confirm PASS).
 
 - [ ] **Step 4: Commit**
 
@@ -452,8 +133,6 @@ Expected: PASS (or SKIP if server down — start it and re-run once to confirm P
 git add tests/test_toolbox_tools.py
 git commit -m "test: Toolbox toolset contract"
 ```
-
-## Sprint 1.3 — LangChain agent + traced runner
 
 ### Task 7: LangChain data-query agent
 
@@ -466,9 +145,9 @@ git commit -m "test: Toolbox toolset contract"
 
 - [ ] **Step 1: [DOC-VERIFY] Confirm `toolbox-langchain` + `create_react_agent`**
 
-Fetch `https://docs.langchain.com/oss/python/integrations/tools/mcp_toolbox` for `toolbox-langchain` (`ToolboxClient(...).load_toolset(...)` returning LangChain tools) and the current `create_react_agent` import path (`langgraph.prebuilt`).
+Fetch `https://docs.langchain.com/oss/python/integrations/tools/mcp_toolbox` for `toolbox-langchain` (`ToolboxClient(...).load_toolset(...)` returning LangChain tools) and the current `create_react_agent` import path (`langgraph.prebuilt`). Also confirm the two Gemini model IDs against the live API: `uv run python -c "from google import genai; c=genai.Client(); [print(m.name) for m in c.models.list()]"`.
 
-- [ ] **Step 2: Write the failing test (mocked model, real tool objects)**
+- [ ] **Step 2: Write the failing test**
 
 ```python
 # tests/test_langchain_agent.py
@@ -478,10 +157,7 @@ def test_build_agent_returns_invocable():
     assert hasattr(graph, "invoke")
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
-
-Run: `uv run pytest tests/test_langchain_agent.py -v`
-Expected: FAIL
+- [ ] **Step 3: Run test to verify it fails** — `uv run pytest tests/test_langchain_agent.py -v`. Expected: FAIL.
 
 - [ ] **Step 4: Write implementation** (to verified API)
 
@@ -505,10 +181,7 @@ def build_agent():
     return create_react_agent(llm, tools, prompt=SYSTEM)
 ```
 
-- [ ] **Step 5: Run test to verify it passes** (requires Toolbox running)
-
-Run: `uv run pytest tests/test_langchain_agent.py -v`
-Expected: PASS
+- [ ] **Step 5: Run test to verify it passes** (requires Toolbox running) — `uv run pytest tests/test_langchain_agent.py -v`. Expected: PASS.
 
 - [ ] **Step 6: Commit**
 
@@ -517,7 +190,7 @@ git add src/langchain_agent/__init__.py src/langchain_agent/agent.py tests/test_
 git commit -m "feat: LangChain data-query agent"
 ```
 
-### Task 8: Traced standalone runner
+### Task 8: Traced standalone LangChain runner
 
 **Files:**
 - Create: `src/langchain_agent/run_traced.py`
@@ -549,11 +222,7 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 2: Manual end-to-end verification**
-
-With MLflow + Toolbox running:
-Run: `uv run python -m src.langchain_agent.run_traced "How many customers are in Germany?"`
-Expected: a numeric answer; a new trace visible at `http://127.0.0.1:5001` under `data-query-langchain`.
+- [ ] **Step 2: Manual end-to-end verification** — with MLflow + Toolbox running: `uv run python -m src.langchain_agent.run_traced "How many customers are in Germany?"`. Expected: a numeric answer; a new trace at `:5001` under `data-query-langchain` showing the **tool-call span(s)**. Record the trace's tool-call structure for the Task 11 README.
 
 - [ ] **Step 3: Commit**
 
@@ -562,15 +231,7 @@ git add src/langchain_agent/run_traced.py
 git commit -m "feat: traced standalone LangChain runner"
 ```
 
-**PHASE 1 REVIEW GATE:** LangChain agent answers Northwind questions standalone with a visible MLflow trace.
-
----
-
-# PHASE 2 — ADK workflow orchestrator, standalone
-
-Deliverable: `uv run python -m src.adk_agent.run_traced "question"` runs the Sequential workflow using a **local** Toolbox sub-agent and logs a trace to `workflow-adk`.
-
-## Sprint 2.1 — ADK agents & Sequential workflow
+## Sprint A.2 — ADK workflow + traced runner
 
 ### Task 9: ADK Sequential workflow with local Toolbox sub-agent
 
@@ -579,7 +240,7 @@ Deliverable: `uv run python -m src.adk_agent.run_traced "question"` runs the Seq
 - Test: `tests/test_adk_agent.py`
 
 **Interfaces:**
-- Produces: `agent.root_agent: SequentialAgent` with sub-agents `plan` (`LlmAgent`, `MODEL_LITE`), `fetch_data` (`LlmAgent` with `ToolboxToolset` northwind tools, `MODEL_REASONING`), `analyze` (`LlmAgent`, `MODEL_REASONING`), `format` (`LlmAgent`, `MODEL_LITE`). Also `agent.build_root(data_agent=None) -> SequentialAgent` so combined mode can inject a remote `fetch_data`. **No MLflow.**
+- Produces: `agent.root_agent: SequentialAgent` with sub-agents `plan` (`LlmAgent`, `MODEL_LITE`), `fetch_data` (`LlmAgent` with `ToolboxToolset` northwind tools, `MODEL_REASONING`), `analyze` (`LlmAgent`, `MODEL_REASONING`), `format` (`LlmAgent`, `MODEL_LITE`). Also `agent.build_root(data_agent=None) -> SequentialAgent` so combined mode (Component C) can inject a remote `fetch_data`. **No MLflow.**
 
 - [ ] **Step 1: [DOC-VERIFY] Confirm `ToolboxToolset` + `SequentialAgent`**
 
@@ -602,10 +263,7 @@ def test_build_root_accepts_injected_data_agent():
     assert sentinel in root.sub_agents
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
-
-Run: `uv run pytest tests/test_adk_agent.py -v`
-Expected: FAIL
+- [ ] **Step 3: Run test to verify it fails** — `uv run pytest tests/test_adk_agent.py -v`. Expected: FAIL.
 
 - [ ] **Step 4: Write implementation** (to verified API)
 
@@ -638,10 +296,7 @@ def build_root(data_agent=None) -> SequentialAgent:
 root_agent = build_root()
 ```
 
-- [ ] **Step 5: Run test to verify it passes**
-
-Run: `uv run pytest tests/test_adk_agent.py -v`
-Expected: PASS
+- [ ] **Step 5: Run test to verify it passes** — `uv run pytest tests/test_adk_agent.py -v`. Expected: PASS.
 
 - [ ] **Step 6: Commit**
 
@@ -649,8 +304,6 @@ Expected: PASS
 git add src/adk_agent/__init__.py src/adk_agent/agent.py tests/test_adk_agent.py
 git commit -m "feat: ADK sequential workflow with local Toolbox sub-agent"
 ```
-
-## Sprint 2.2 — ADK traced runner
 
 ### Task 10: ADK traced standalone runner
 
@@ -700,11 +353,7 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 2: Manual end-to-end verification**
-
-With MLflow + Toolbox running:
-Run: `uv run python -m src.adk_agent.run_traced "Which country has the most customers?"`
-Expected: an answer; a trace under `workflow-adk` with plan→fetch→analyze→format spans.
+- [ ] **Step 2: Manual end-to-end verification** — with MLflow + Toolbox running: `uv run python -m src.adk_agent.run_traced "Which country has the most customers?"`. Expected: an answer; a trace under `workflow-adk` with **plan→fetch→analyze→format sub-agent spans**. Record the span structure for the Task 11 README.
 
 - [ ] **Step 3: Commit**
 
@@ -713,23 +362,181 @@ git add src/adk_agent/run_traced.py
 git commit -m "feat: traced standalone ADK runner"
 ```
 
-**PHASE 2 REVIEW GATE:** ADK workflow runs standalone end-to-end with a 4-step trace.
+## Sprint A.3 — Learning artifact
+
+### Task 11: Component A learning README (side-by-side tracing patterns)
+
+**Files:**
+- Create: `README.md` (top-level "start here") and `docs/learning/component-a-tracing.md`
+
+**Interfaces:**
+- Consumes: the two `run_traced.py` entrypoints and the observed trace structures from Tasks 8 & 10.
+
+- [ ] **Step 1: Write `README.md` (top-level "start here")**
+
+Plain language for a code-literate reader who knows neither framework. Include: what this project teaches (MLflow tracing per framework); prerequisites (`GOOGLE_API_KEY` in `.env`, `uv`); the fastest path to a first trace:
+```
+bash scripts/run_mlflow.sh      # MLflow UI at http://127.0.0.1:5001
+bash scripts/run_toolbox.sh     # DB tools at http://127.0.0.1:5000 (self-installs binary)
+uv run python -m src.langchain_agent.run_traced "How many customers are in Germany?"
+uv run python -m src.adk_agent.run_traced   "Which country has the most customers?"
+# open http://127.0.0.1:5001 -> experiments data-query-langchain / workflow-adk
+```
+Then a short "what is an agent / tool call / sub-agent" primer (a few sentences each, framework-neutral), and a pointer to `docs/learning/component-a-tracing.md`.
+
+- [ ] **Step 2: Write `docs/learning/component-a-tracing.md` — the side-by-side lesson**
+
+Show the SAME concept in both frameworks, side by side:
+- The tracing pattern per framework, copied verbatim from `src/shared/mlflow_setup.py`:
+  - LangChain: `mlflow.langchain.autolog()` (one line).
+  - ADK: `MLFLOW_USE_DEFAULT_TRACER_PROVIDER=false` before `import mlflow`, then `set_destination(MlflowExperimentLocation(exp_id))`.
+- **Why `agent.py` has no MLflow** and the runner does (remove tracing → clean baseline).
+- **Tool calling (LangChain)** vs **sub-agent calling (ADK)**: describe how each appears in its trace, using the structures recorded in Tasks 8 & 10 (name the spans: the LangChain tool-call span(s); the ADK plan→fetch→analyze→format spans).
+- Per-agent experiments and why (isolation).
+- No invented output — use the actual span names/answers observed during Tasks 8 & 10.
+
+- [ ] **Step 3: Verification** — a reader following only `README.md` from a clean checkout (with `.env` set) can produce both traces. Re-run the two commands to confirm they still work and the doc matches reality.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add README.md docs/learning/component-a-tracing.md
+git commit -m "docs: Component A learning README (side-by-side tracing patterns)"
+```
+
+**COMPONENT A REVIEW GATE:** Both agents run standalone with visible, correctly-separated traces; the README lets a non-framework user reproduce both and understand each tracing pattern.
 
 ---
 
-# PHASE 3 — A2A integration + Chainlit UI
+# COMPONENT B — Conversational UI (try-it + watch the mechanics)
 
-Deliverable: LangChain runs as an A2A server; ADK combined mode calls it via `RemoteA2aAgent`; one Chainlit app exposes all three modes.
+**Deliverable:** one Chainlit app, 2 profiles (`LangChain Data-Query`, `ADK Workflow`); each turn routes to the chosen backend, applies that backend's tracing, and renders each tool call / sub-agent step as a visible `cl.Step`.
 
-## Sprint 3.1 — LangChain A2A server
+## Sprint B.1 — Chainlit app with step visibility
 
-### Task 11: Wrap LangChain agent as A2A server
+### Task 12: Chainlit app, 2 profiles, tool/sub-agent steps surfaced
+
+**Files:**
+- Create: `src/chainlit_app/app.py`, `src/chainlit_app/chainlit.md`, `scripts/run_chainlit.sh`
+
+**Interfaces:**
+- Consumes: `langchain_agent.agent.build_agent`, `adk_agent.agent.build_root`, `mlflow_setup.trace_langchain`/`trace_adk`.
+- Produces: Chainlit app with `ChatProfile`s `LangChain Data-Query` and `ADK Workflow`; each turn routes to the selected backend, applies that backend's tracing once per session, and surfaces tool calls (LangChain) and sub-agent steps (ADK) as `cl.Step`. **A third `Combined (A2A)` profile is added later in Component C — leave a clear extension point.**
+
+- [ ] **Step 1: [DOC-VERIFY] Confirm Chainlit chat profiles, steps, and ADK Runner streaming**
+
+Fetch Chainlit docs for `@cl.set_chat_profiles`, `cl.user_session`, and `cl.Step` (nested steps for tool/sub-agent activity). Confirm how to run an async ADK `Runner` inside `@cl.on_message` and how to read intermediate events (ADK yields per-sub-agent events; LangGraph `astream_events` / tool-call messages expose tool calls). Note: call `trace_langchain()` / `trace_adk()` once per session in `@cl.on_chat_start` based on the chosen profile.
+
+- [ ] **Step 2: Implement `app.py`** (to verified Chainlit API)
+
+```python
+# src/chainlit_app/app.py  (shape — align to verified Chainlit + ADK/LangGraph APIs)
+import chainlit as cl
+from src.shared.mlflow_setup import trace_langchain, trace_adk
+
+@cl.set_chat_profiles
+async def profiles():
+    return [
+        cl.ChatProfile(name="LangChain Data-Query",
+                       markdown_description="Direct data-query agent (tool calling)."),
+        cl.ChatProfile(name="ADK Workflow",
+                       markdown_description="Sequential workflow (sub-agent calling)."),
+        # Combined (A2A) profile added in Component C.
+    ]
+
+@cl.on_chat_start
+async def start():
+    profile = cl.user_session.get("chat_profile")
+    if profile == "LangChain Data-Query":
+        trace_langchain()
+        from src.langchain_agent.agent import build_agent
+        cl.user_session.set("mode", "lc")
+        cl.user_session.set("graph", build_agent())
+    else:  # "ADK Workflow"
+        trace_adk()
+        from src.adk_agent.agent import build_root
+        # build ADK Runner + InMemorySessionService session here per verified API
+        cl.user_session.set("mode", "adk")
+
+@cl.on_message
+async def on_message(msg: cl.Message):
+    mode = cl.user_session.get("mode")
+    if mode == "lc":
+        # stream LangGraph events; for each tool call, open a cl.Step(name=tool, type="tool")
+        # showing args + result; emit final text as cl.Message(...).send()
+        ...
+    else:
+        # run ADK Runner.run_async; for each sub-agent event (plan/fetch/analyze/format),
+        # open a cl.Step(name=sub_agent_name); emit final text as cl.Message(...).send()
+        ...
+```
+The `cl.Step` surfacing is a **required** learning feature, not optional polish: the colleague must see each tool call and each sub-agent step in the conversation.
+
+- [ ] **Step 3: Write `chainlit.md`** (welcome text naming the 2 profiles and telling the reader to watch the steps + open MLflow) and `scripts/run_chainlit.sh`:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+exec uv run chainlit run src/chainlit_app/app.py -w
+```
+
+- [ ] **Step 4: Manual smoke test (both profiles)** — start MLflow + Toolbox, then Chainlit. Select each profile and ask "How many customers are in Germany?". Expected: sensible answers; **tool-call steps visible for LangChain, plan→fetch→analyze→format steps visible for ADK**; a trace lands in the correct experiment for each.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/chainlit_app/ scripts/run_chainlit.sh
+git commit -m "feat: Chainlit UI with 2 profiles and tool/sub-agent step visibility"
+```
+
+## Sprint B.2 — Easy-run + docs
+
+### Task 13: `run_local.sh` + Component B README section
+
+**Files:**
+- Create: `scripts/run_local.sh`, `docs/learning/component-b-ui.md`
+- Modify: `README.md` (add a "Try it in conversation" section)
+
+- [ ] **Step 1: Write `scripts/run_local.sh`** (no A2A; starts MLflow + Toolbox in background, Chainlit foreground)
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+bash scripts/run_mlflow.sh & MLPID=$!
+bash scripts/run_toolbox.sh & TBPID=$!
+sleep 4
+trap "kill $MLPID $TBPID 2>/dev/null || true" EXIT
+uv run chainlit run src/chainlit_app/app.py -w
+```
+
+- [ ] **Step 2: Write `docs/learning/component-b-ui.md`** and add a README section: how to launch (`bash scripts/run_local.sh`), pick a profile, chat, and **watch the tool/sub-agent steps** unfold — then open MLflow to see the same run as a trace. Explain the mapping "step in chat ⇄ span in trace." Note the `destructiveHint` annotation behavior if it surfaces in the UI.
+
+- [ ] **Step 3: Manual verification** — from a clean state, `bash scripts/run_local.sh`, exercise both profiles, confirm steps render and traces appear. Fix docs to match actual behavior.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add scripts/run_local.sh docs/learning/component-b-ui.md README.md
+git commit -m "docs: run_local script + Component B UI guide"
+```
+
+**COMPONENT B REVIEW GATE:** A non-framework user runs one script, chats through both profiles, watches tool/sub-agent steps, and finds the matching traces in MLflow.
+
+---
+
+# COMPONENT C — A2A interop (advanced showcase, optional top layer)
+
+**Deliverable:** LangChain runs as an A2A server; ADK combined mode calls it via `RemoteA2aAgent`; a third Chainlit profile exposes combined mode; combined mode emits two traces per turn.
+
+## Sprint C.1 — LangChain A2A server
+
+### Task 14: Wrap LangChain agent as A2A server
 
 **Files:**
 - Create: `src/langchain_agent/a2a_server.py`, `scripts/run_a2a_server.sh`
 
 **Interfaces:**
-- Produces: A2A server at `A2A_SERVER_URL` exposing an agent card + skill that proxies to `build_agent()`. Enables `mlflow.langchain.autolog()` (so the server process traces to `data-query-langchain`).
+- Produces: A2A server at `A2A_SERVER_URL` exposing an agent card + skill that proxies to `build_agent()`. Enables `mlflow.langchain.autolog()` at process start (so the server traces to `data-query-langchain`).
 
 - [ ] **Step 1: [DOC-VERIFY] Confirm the `a2a` SDK server pattern for LangGraph**
 
@@ -760,9 +567,7 @@ set -euo pipefail
 exec uv run python -m src.langchain_agent.a2a_server
 ```
 
-- [ ] **Step 4: Manual verification**
-
-Start the server; `curl http://127.0.0.1:9999/.well-known/agent-card.json` (verified path) returns the agent card.
+- [ ] **Step 4: Manual verification** — start the server; `curl http://127.0.0.1:9999/.well-known/agent-card.json` (verified path) returns the agent card.
 
 - [ ] **Step 5: Commit**
 
@@ -771,7 +576,7 @@ git add src/langchain_agent/a2a_server.py scripts/run_a2a_server.sh
 git commit -m "feat: expose LangChain agent as A2A server"
 ```
 
-### Task 12: A2A round-trip test
+### Task 15: A2A round-trip test
 
 **Files:**
 - Test: `tests/test_a2a_roundtrip.py`
@@ -799,7 +604,7 @@ def test_agent_card_served():
     assert "name" in data
 ```
 
-- [ ] **Step 2: Run test** (server up) → PASS
+- [ ] **Step 2: Run test** (server up) → PASS.
 
 - [ ] **Step 3: Commit**
 
@@ -808,9 +613,9 @@ git add tests/test_a2a_roundtrip.py
 git commit -m "test: A2A agent card round-trip"
 ```
 
-## Sprint 3.2 — ADK combined mode
+## Sprint C.2 — ADK combined mode + Chainlit profile
 
-### Task 13: RemoteA2aAgent wiring
+### Task 16: RemoteA2aAgent wiring
 
 **Files:**
 - Create: `src/adk_agent/remote.py`
@@ -820,7 +625,7 @@ git commit -m "test: A2A agent card round-trip"
 
 - [ ] **Step 1: [DOC-VERIFY] Confirm `RemoteA2aAgent` constructor**
 
-Fetch `https://adk.dev/a2a/quickstart-consuming/index.md`. Confirm `RemoteA2aAgent(name=..., agent_card=f"{url}/.well-known/agent-card.json")` (exact kwarg names/AGENT_CARD_WELL_KNOWN_PATH constant).
+Fetch `https://adk.dev/a2a/quickstart-consuming/index.md`. Confirm `RemoteA2aAgent(name=..., agent_card=f"{url}/.well-known/agent-card.json")` (exact kwarg names / `AGENT_CARD_WELL_KNOWN_PATH` constant).
 
 - [ ] **Step 2: Implement**
 
@@ -840,9 +645,7 @@ def build_combined_root():
     return build_root(data_agent=build_remote_data_agent())
 ```
 
-- [ ] **Step 3: Manual verification**
-
-With MLflow + Toolbox + A2A server running, run a combined-mode query via a scratch script (`Runner(agent=build_combined_root(), ...)`). Expected: answer produced; **two** traces (one `workflow-adk`, one `data-query-langchain`).
+- [ ] **Step 3: Manual verification** — with MLflow + Toolbox + A2A server running, run a combined-mode query via a scratch script (`Runner(agent=build_combined_root(), ...)`). Expected: answer produced; **two** traces (one `workflow-adk`, one `data-query-langchain`).
 
 - [ ] **Step 4: Commit**
 
@@ -851,121 +654,67 @@ git add src/adk_agent/remote.py
 git commit -m "feat: ADK combined mode via RemoteA2aAgent"
 ```
 
-## Sprint 3.3 — Chainlit UI
-
-### Task 14: Chainlit app with 3 chat profiles
+### Task 17: Add `Combined (A2A)` profile to Chainlit
 
 **Files:**
-- Create: `src/chainlit_app/app.py`, `src/chainlit_app/chainlit.md`, `scripts/run_chainlit.sh`
+- Modify: `src/chainlit_app/app.py`, `src/chainlit_app/chainlit.md`
 
 **Interfaces:**
-- Consumes: `langchain_agent.agent.build_agent`, `adk_agent.agent.build_root`, `adk_agent.remote.build_combined_root`, tracing helpers.
-- Produces: Chainlit app with `ChatProfile`s `ADK Workflow`, `LangChain Data-Query`, `Combined (A2A)`; each turn routes to the selected backend and applies that backend's tracing.
+- Consumes: `adk_agent.remote.build_combined_root`.
 
-- [ ] **Step 1: [DOC-VERIFY] Confirm Chainlit chat profiles + ADK Runner streaming**
+- [ ] **Step 1: Add the third profile** — extend `@cl.set_chat_profiles` with `cl.ChatProfile(name="Combined (A2A)", markdown_description="ADK orchestrator → LangChain over A2A.")`. In `@cl.on_chat_start`, when profile == "Combined (A2A)", call `trace_adk()` and build the ADK Runner from `build_combined_root()` (the remote `fetch_data` sub-agent traces itself in the A2A server process). In `@cl.on_message`, reuse the ADK step-surfacing path; surface the remote fetch as its own step. If the A2A server is unreachable, send a clear "data specialist unavailable" `cl.Message`.
 
-Fetch Chainlit docs for `@cl.set_chat_profiles` / `cl.user_session` and confirm running an async ADK `Runner` inside `@cl.on_message`. Note: call `trace_langchain()` / `trace_adk()` once per session in `@cl.on_chat_start` based on the chosen profile.
+- [ ] **Step 2: Manual smoke test** — with MLflow + Toolbox + A2A server + Chainlit up, select `Combined (A2A)` and ask "How many customers are in Germany?". Expected: sensible answer; **two** traces per turn (one per experiment); steps visible.
 
-- [ ] **Step 2: Implement `app.py`** (to verified Chainlit API)
-
-```python
-# src/chainlit_app/app.py  (shape)
-import chainlit as cl
-from src.shared.mlflow_setup import trace_langchain, trace_adk
-
-@cl.set_chat_profiles
-async def profiles():
-    return [
-        cl.ChatProfile(name="LangChain Data-Query", markdown_description="Direct data-query agent."),
-        cl.ChatProfile(name="ADK Workflow", markdown_description="Sequential workflow (local tools)."),
-        cl.ChatProfile(name="Combined (A2A)", markdown_description="ADK orchestrator → LangChain over A2A."),
-    ]
-
-@cl.on_chat_start
-async def start():
-    profile = cl.user_session.get("chat_profile")
-    if profile == "LangChain Data-Query":
-        trace_langchain()
-        from src.langchain_agent.agent import build_agent
-        cl.user_session.set("mode", "lc"); cl.user_session.set("graph", build_agent())
-    else:
-        trace_adk()
-        if profile == "Combined (A2A)":
-            from src.adk_agent.remote import build_combined_root as build
-        else:
-            from src.adk_agent.agent import build_root as build
-        # build ADK Runner + session here per verified API
-        cl.user_session.set("mode", "adk")
-
-@cl.on_message
-async def on_message(msg: cl.Message):
-    # route to lc graph.ainvoke OR adk runner.run_async per stored mode;
-    # stream/emit final text as cl.Message(...).send()
-    ...
-```
-
-- [ ] **Step 3: Write `chainlit.md`** (welcome text naming the 3 profiles) and `scripts/run_chainlit.sh`
+- [ ] **Step 3: Commit**
 
 ```bash
-#!/usr/bin/env bash
-set -euo pipefail
-exec uv run chainlit run src/chainlit_app/app.py -w
+git add src/chainlit_app/app.py src/chainlit_app/chainlit.md
+git commit -m "feat: add Combined (A2A) Chainlit profile"
 ```
 
-- [ ] **Step 4: Manual smoke test (all 3 profiles)**
+## Sprint C.3 — Full orchestration & docs
 
-Start MLflow + Toolbox + A2A server, then Chainlit. In the UI, select each profile in turn and ask "How many customers are in Germany?". Expected: sensible answers; traces appear in the correct experiment(s) — Combined produces two.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/chainlit_app/ scripts/run_chainlit.sh
-git commit -m "feat: Chainlit UI with 3 chat profiles"
-```
-
-## Sprint 3.4 — Orchestration & docs
-
-### Task 15: `run_all` script + README
+### Task 18: `run_all.sh` + full README (Component C section)
 
 **Files:**
-- Create: `scripts/run_all.sh`, `README.md`
+- Create: `scripts/run_all.sh`, `docs/learning/component-c-a2a.md`
+- Modify: `README.md`
 
-- [ ] **Step 1: Write `scripts/run_all.sh`** (starts MLflow, Toolbox, A2A server in background; then Chainlit foreground)
+- [ ] **Step 1: Write `scripts/run_all.sh`** (MLflow, Toolbox, A2A server in background; Chainlit foreground)
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-uv run mlflow server --host 127.0.0.1 --port 5001 & MLPID=$!
-toolbox --tools-file src/toolbox/tools.yaml --port 5000 & TBPID=$!
-sleep 3
-uv run python -m src.langchain_agent.a2a_server & A2APID=$!
-sleep 3
-trap "kill $MLPID $TBPID $A2APID" EXIT
+bash scripts/run_mlflow.sh & MLPID=$!
+bash scripts/run_toolbox.sh & TBPID=$!
+sleep 4
+bash scripts/run_a2a_server.sh & A2APID=$!
+sleep 4
+trap "kill $MLPID $TBPID $A2APID 2>/dev/null || true" EXIT
 uv run chainlit run src/chainlit_app/app.py -w
 ```
 
-- [ ] **Step 2: Write `README.md`** — prerequisites (`toolbox` binary, `GOOGLE_API_KEY`), the 5 processes, how to run each phase standalone, where traces land, and the architecture diagram (ADK ⇄ A2A ⇄ LangChain ⇄ Toolbox ⇄ SQLite).
+- [ ] **Step 2: Write `docs/learning/component-c-a2a.md`** and add a README section: what A2A is (one framework calling another as a service), the process topology (Chainlit → ADK → A2A → LangChain → Toolbox → SQLite), why combined mode produces **two** traces, and how each framework still traces independently. Include the architecture at a glance.
 
-- [ ] **Step 3: Full-stack verification**
-
-Run `bash scripts/run_all.sh`; exercise all three profiles; confirm traces in both experiments at `:5001`.
+- [ ] **Step 3: Full-stack verification** — `bash scripts/run_all.sh`; exercise all three profiles; confirm traces in both experiments at `:5001` and two traces for the combined turn.
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add scripts/run_all.sh README.md
-git commit -m "docs: run_all script and README"
+git add scripts/run_all.sh docs/learning/component-c-a2a.md README.md
+git commit -m "docs: run_all script and Component C A2A guide"
 ```
 
-**PHASE 3 REVIEW GATE:** All three modes work through Chainlit; combined mode produces two traces; full stack starts from one script.
+**COMPONENT C REVIEW GATE:** All three profiles work through Chainlit; combined mode produces two traces; full stack starts from one script; the A2A learning doc explains the topology.
 
 ---
 
 ## Notes for implementers
 
 - Run `uv run pytest -q` after each task; tests that need live servers **skip** when the server is down — start the relevant server and re-run once to confirm PASS before moving on.
+- Start the Toolbox with `bash scripts/run_toolbox.sh` (self-bootstraps `bin/toolbox` v1.6.0; already cached in this working tree). Health: root `/` returns 200; tools over `/mcp` JSON-RPC.
 - `[DOC-VERIFY]` steps are mandatory: fetch the cited URL and reconcile imports/signatures before writing code. Package/import names (`toolbox-core` vs `toolbox_core`, `a2a-sdk` vs `a2a`, `RemoteA2aAgent` import path) shift between versions.
-- Confirm the two Gemini model IDs against the live API before Task 7's first real run:
-  `uv run python -c "from google import genai; c=genai.Client(); [print(m.name) for m in c.models.list()]"`.
-- Keep `agent.py` files MLflow-free; if you find yourself importing mlflow there, move it to the runner.
+- Keep `agent.py` files MLflow-free; if you find yourself importing mlflow there, move it to the runner. This separation is the lesson.
+- Learning docs must use **real** observed output (span names, answers) — never invented numbers.
 ```
