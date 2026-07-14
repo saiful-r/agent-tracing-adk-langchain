@@ -8,3 +8,9 @@ def test_config_values():
     assert "flash" in config.MODEL_REASONING
     assert "lite" in config.MODEL_LITE
     assert config.DB_PATH.name == "northwind.sqlite"
+
+
+def test_mlflow_helpers_importable():
+    from src.shared import mlflow_setup
+    assert callable(mlflow_setup.trace_langchain)
+    assert callable(mlflow_setup.trace_adk)
