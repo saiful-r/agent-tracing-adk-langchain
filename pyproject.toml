@@ -13,6 +13,7 @@ dependencies = [
     "langgraph>=1.2.9",
     "mlflow>=3.14.0",
     "python-dotenv>=1.2.2",
+    "toolbox-adk>=1.2.0",
     "toolbox-core>=1.1.0",
     "toolbox-langchain>=1.2.0",
 ]
