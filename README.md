@@ -21,6 +21,34 @@ and seeing how little code it takes to turn tracing on in each framework.
 - Nothing else to install by hand — the MCP Toolbox binary is downloaded
   automatically the first time you run it (see below).
 
+## Configuration (`.env`)
+
+All configuration lives in **one `.env` file at the repo root** (copy
+`.env.example` to `.env` and fill it in). `src/shared/config.py` loads it by
+explicit path — from the repo root, regardless of which directory you run from
+— and exposes the values as constants that every agent, runner, and UI imports:
+
+| `.env` variable | Read into (`config.py`) | Default if unset |
+| --- | --- | --- |
+| `GOOGLE_API_KEY` | *(used directly by the google-genai client)* | — (required) |
+| `MLFLOW_TRACKING_URI` | `config.TRACKING_URI` | `http://127.0.0.1:5001` |
+| `TOOLBOX_URL` | `config.TOOLBOX_URL` | `http://127.0.0.1:5000` |
+| `A2A_SERVER_URL` | `config.A2A_SERVER_URL` | `http://127.0.0.1:9999` |
+| `MODEL_REASONING` | `config.MODEL_REASONING` | `gemini-3.5-flash` |
+| `MODEL_LITE` | `config.MODEL_LITE` | `gemini-3.1-flash-lite` |
+
+Notes:
+
+- **Only `GOOGLE_API_KEY` is needed for the Gemini key.** `GEMINI_API_KEY` also
+  works but is redundant — google-genai prefers `GOOGLE_API_KEY` and warns if
+  both are set.
+- **You do *not* need a second `.env` inside `src/adk_agent/`.** ADK's `adk web`
+  loads `.env` by walking *up* from the agent folder to the filesystem root, so
+  it finds this same repo-root `.env`. (If you put one in `src/adk_agent/.env`,
+  ADK would use that one for the ADK agent only — creating a split. Keep a
+  single `.env` at the root.)
+- `.env` is git-ignored; `.env.example` is the committed template.
+
 ## Fastest path to a first trace
 
 Run these in order (each `bash scripts/...` command blocks and keeps a
