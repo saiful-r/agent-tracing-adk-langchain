@@ -1,4 +1,9 @@
 import os
+# Set BEFORE `import mlflow`: tells MLflow NOT to claim the global OpenTelemetry
+# tracer provider on import, so our own provider (built in setup_adk_tracing)
+# can become the global one. OTel forbids overriding an already-set provider,
+# so if MLflow grabbed it first, GoogleADKInstrumentor would have nowhere to
+# attach. Must be a string env var, and must precede the mlflow import below.
 os.environ.setdefault("MLFLOW_USE_DEFAULT_TRACER_PROVIDER", "false")
 import mlflow
 from opentelemetry import trace

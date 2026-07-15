@@ -3,7 +3,14 @@ set -euo pipefail
 
 # Self-bootstrapping MCP Toolbox runner.
 # Downloads the `toolbox` binary (Linux amd64) into bin/ on first run, then
-# starts the server against src/toolbox/tools.yaml on port 5000.
+# starts the server against src/toolbox/tools.yaml.
+#
+# PORT: defaults to 5000. Override with TOOLBOX_PORT, e.g.
+#   TOOLBOX_PORT=5010 bash scripts/run_toolbox.sh
+# If you change it, you MUST also point the agents at the new port by setting
+#   TOOLBOX_URL=http://127.0.0.1:5010
+# in your .env (config.TOOLBOX_URL is what the agents connect to). Keep the two
+# in sync — otherwise the server runs on one port and the agents dial another.
 #
 # Health check: no dedicated /health path. A GET to the root
 #   http://127.0.0.1:5000/
@@ -31,4 +38,4 @@ if [ ! -x "${BIN_PATH}" ]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-exec "${BIN_PATH}" --config src/toolbox/tools.yaml --port 5000
+exec "${BIN_PATH}" --config src/toolbox/tools.yaml --port "${TOOLBOX_PORT:-5000}"

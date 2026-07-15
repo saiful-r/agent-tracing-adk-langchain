@@ -20,7 +20,15 @@ EXPERIMENT_LANGCHAIN = "data-query-langchain"
 EXPERIMENT_ADK = "workflow-adk"
 
 # --- Service URLs ---
+# MCP Toolbox server (Northwind DB tools). The port here (5000) must match the
+# port run_toolbox.sh serves on — override both together via TOOLBOX_URL +
+# TOOLBOX_PORT if 5000 is taken. See the README "Ports" note.
 TOOLBOX_URL = os.getenv("TOOLBOX_URL", "http://127.0.0.1:5000")
+
+# RESERVED FOR COMPONENT C (A2A interop), which is NOT built yet. No code reads
+# this today; it's the address the future LangChain-as-A2A-server will listen on
+# and the ADK combined-mode client will call. Kept here so the config surface is
+# stable when Component C lands. Safe to ignore for Components A and B.
 A2A_SERVER_URL = os.getenv("A2A_SERVER_URL", "http://127.0.0.1:9999")
 
 DB_PATH = ROOT / "data" / "northwind.sqlite"

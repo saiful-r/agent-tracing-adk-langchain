@@ -47,7 +47,26 @@ Notes:
   it finds this same repo-root `.env`. (If you put one in `src/adk_agent/.env`,
   ADK would use that one for the ADK agent only — creating a split. Keep a
   single `.env` at the root.)
+- **`A2A_SERVER_URL` is reserved for Component C** (A2A interop), which isn't
+  built yet — no code reads it today. Leave it as-is; it's there so the config
+  surface stays stable when that layer lands.
 - `.env` is git-ignored; `.env.example` is the committed template.
+
+### Ports
+
+The local services use fixed default ports. None are hard-wired beyond the
+defaults below — each can be moved, but if you move one, update the matching
+`.env` URL so the agents dial the right place.
+
+| Service | Default port | How to change | Keep in sync with |
+| --- | --- | --- | --- |
+| MLflow tracking/UI | `5001` | edit `scripts/run_mlflow.sh` | `MLFLOW_TRACKING_URI` |
+| MCP Toolbox | `5000` | `TOOLBOX_PORT=5010 bash scripts/run_toolbox.sh` | `TOOLBOX_URL` |
+| `adk web` (optional) | `8000` | `ADK_WEB_PORT=8010 bash scripts/run_adk_web.sh` | — (standalone UI) |
+| A2A server (Component C) | `9999` | *(not built yet)* | `A2A_SERVER_URL` |
+
+The two TUIs (`run_langchain_tui.sh`, `run_adk_tui.sh`) don't open ports of
+their own — they connect out to MLflow and the Toolbox using the `.env` URLs.
 
 ## Fastest path to a first trace
 
