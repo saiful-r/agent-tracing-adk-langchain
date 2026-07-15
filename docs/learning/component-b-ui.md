@@ -96,6 +96,14 @@ an `agent.py`/`__init__.py`). The dropdown lists both `adk_agent` and
 it also has an `agent.py`, but it exposes a LangChain graph, not an ADK
 `root_agent`, so it won't run under `adk web` — ignore it.) Then chat. Ask:
 
+> **Why the script, not bare `adk web src`?** `adk web` puts `src/` on the
+> import path and loads `adk_agent` as a *top-level* package — but
+> `adk_agent/agent.py` imports shared code as `from src.shared import config`,
+> which needs the **repo root** on the path too. Run plain `adk web src` and
+> you'll get `ModuleNotFoundError: No module named 'src'`. `run_adk_web.sh`
+> fixes this by exporting `PYTHONPATH=<repo root>` before launching — the
+> standard way to run an ADK agent that lives inside a `src/`-layout project.
+
 > Which country has the most customers?
 
 Open the **Events / Trace** panel and you'll see the workflow unfold as nested

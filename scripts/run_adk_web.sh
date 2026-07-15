@@ -8,5 +8,12 @@
 # Opens a chat UI with a built-in Events/Trace panel that shows the
 # plan -> fetch_data -> analyze -> format sub-agent hand-offs and tool calls.
 # Needs Toolbox (:5000) running:  bash scripts/run_toolbox.sh &
+#
+# `adk web src` puts src/ on sys.path and imports adk_agent as a top-level
+# package, but adk_agent/agent.py does `from src.shared import config`, which
+# needs the REPO ROOT on the path too. So we add it via PYTHONPATH; otherwise
+# ADK fails with "No module named 'src'" when it loads the agent.
 set -euo pipefail
-exec uv run adk web src --port "${ADK_WEB_PORT:-8000}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PYTHONPATH="${ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
+exec uv run adk web "${ROOT}/src" --port "${ADK_WEB_PORT:-8000}"
