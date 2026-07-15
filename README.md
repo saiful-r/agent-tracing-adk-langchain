@@ -93,6 +93,42 @@ Full walkthrough — the memory/checkpointer code, the "step in chat ⇄ span in
 trace" mapping, and why there are two UIs instead of one — is in
 [`docs/learning/component-b-ui.md`](docs/learning/component-b-ui.md).
 
+### Example prompts
+
+The agents answer questions over the Northwind database using three tools
+(`list-customers-by-country`, `search-products`, `get-order-details`). Try:
+
+**LangChain TUI** — flat tool-calling, with short-term memory so follow-ups work:
+
+```
+How many customers are in Germany?
+List the customers in France.
+Search for products with "chef" in the name.
+What are the order details for order 10248?
+```
+
+Then a multi-turn exchange — the follow-ups have no verb/subject on their own,
+so they only work because the agent remembers the conversation:
+
+```
+You: How many customers are in Germany?
+You: What about France?
+You: And which of those two has more?
+```
+
+**ADK web** (pick `adk_agent`) — a `plan → fetch_data → analyze → format`
+workflow, so "which / compare / most / fewest" questions make the sub-agents do
+visible work you can watch in the Events/Trace panel:
+
+```
+Which country has the most customers?
+Compare the number of customers in Germany, France, and the UK.
+Which country in Europe has the fewest customers?
+```
+
+After any run, open MLflow → `data-query-langchain` or `workflow-adk` → the
+newest trace, and match the chat steps to the spans.
+
 ## Where to go next
 
 For the full side-by-side walkthrough — the exact tracing code, why it lives
