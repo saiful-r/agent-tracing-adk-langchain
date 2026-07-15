@@ -16,3 +16,6 @@ mlruns/
 .chainlit/
 __pycache__/
 bin/
+
+# adk web scratch/session dir
+.adk/

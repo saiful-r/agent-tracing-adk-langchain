@@ -2,22 +2,26 @@
 
 Component A gave you two *traced* agents you run from the command line. This
 component adds a way to **talk to each one interactively** and watch what it
-does — using each framework's *natural* interaction surface rather than a
-single custom UI:
+does. Each framework gets a small **Rich terminal chat** (a "TUI"):
 
-- **ADK** → `adk web`, ADK's own built-in developer web UI.
-- **LangChain** → a small **Rich terminal chat** (`src/langchain_agent/tui.py`).
+- **LangChain** → `src/langchain_agent/tui.py`
+- **ADK** → `src/adk_agent/tui.py`
 
-Both are pure-Python and fully local — no extra accounts, no cloud UI. The
-tracing lesson from Component A still holds: every turn is logged to the same
-per-framework MLflow experiment, so a chat turn here and a span in MLflow are
-the *same run* seen two ways.
+Both are pure-Python and fully local — no extra accounts, no cloud UI — and both
+call the framework's tracing setup first, so **every turn is logged to that
+framework's MLflow experiment**. A chat turn here and a span in MLflow are the
+*same run* seen two ways.
 
-> Why not one unified UI (e.g. Chainlit)? For a learning artifact, the fastest,
-> most honest path is each framework's own dev tooling. `adk web` already gives
-> a chat + a step/trace panel for free; LangChain has no identical turnkey UI,
-> so we build the smallest possible terminal chat for it. See
-> "[Design note](#design-note-why-two-uis)" below.
+ADK also ships its own web UI, `adk web`. It's a nice richer interface, but it
+runs `agent.py` through its *own* runner and logs to its *own* in-UI trace panel
+— it does **not** feed our MLflow experiments. So we treat it as an **optional
+extra** for ADK (see below), and use the ADK TUI as the traced counterpart to
+the LangChain TUI.
+
+> Why a TUI and not one unified web UI (e.g. Chainlit)? For a learning artifact,
+> a ~90-line terminal chat per framework is the smallest thing that shows the
+> mechanics *and* wires up our MLflow tracing, with no session/UI plumbing to
+> maintain and no external accounts. See "[Design note](#design-note-why-tuis)".
 
 ## Prerequisites
 
@@ -84,41 +88,56 @@ The tool steps you watch in the terminal are the *same* tool spans you'll find
 in the MLflow trace (root `LangGraph`) under the `data-query-langchain`
 experiment.
 
-## ADK: the built-in developer web UI
+## ADK: terminal chat with visible pipeline steps
 
 ```bash
-bash scripts/run_adk_web.sh          # -> http://127.0.0.1:8000
+bash scripts/run_adk_tui.sh
 ```
 
-`adk web src` scans the `src/` directory for agent packages (each folder with
-an `agent.py`/`__init__.py`). The dropdown lists both `adk_agent` and
-`langchain_agent` — pick **`adk_agent`**. (`langchain_agent` shows up because
-it also has an `agent.py`, but it exposes a LangChain graph, not an ADK
-`root_agent`, so it won't run under `adk web` — ignore it.) Then chat. Ask:
+Ask `Which country has the most customers?` and you'll watch the fixed
+`plan → fetch_data → analyze → format` pipeline unfold as steps:
 
-> **Why the script, not bare `adk web src`?** `adk web` puts `src/` on the
-> import path and loads `adk_agent` as a *top-level* package — but
-> `adk_agent/agent.py` imports shared code as `from src.shared import config`,
-> which needs the **repo root** on the path too. Run plain `adk web src` and
-> you'll get `ModuleNotFoundError: No module named 'src'`. `run_adk_web.sh`
-> fixes this by exporting `PYTHONPATH=<repo root>` before launching — the
-> standard way to run an ADK agent that lives inside a `src/`-layout project.
+1. **▶ plan** — the `plan` sub-agent restates the task as a fetch plan.
+2. **🔧 tool call · list-customers-by-country** (one per country the model
+   probes) and **📊 tool result** — only the `fetch_data` stage touches the DB.
+3. **▶ fetch_data / ▶ analyze / ▶ format** — each sub-agent's output as it hands
+   off to the next.
+4. **🤖 answer** — the `format` stage's final reply.
 
-> Which country has the most customers?
+You can read the whole delegation pipeline right off the steps — this is the
+sub-agent structure from Component A, live. Like the LangChain TUI it keeps one
+ADK session across turns (short-term memory), and it calls `setup_adk_tracing()`
+first, so **every turn is traced to the `workflow-adk` experiment** with the
+OpenInference span shape (root `invocation [workflow]`, populated
+Request/Response).
 
-Open the **Events / Trace** panel and you'll see the workflow unfold as nested
-steps: the `orchestrator` sequential agent delegating to
-`plan → fetch_data → analyze → format`, with `fetch_data`'s
-`list-customers-by-country` tool calls inside it. This is the sub-agent
-delegation structure from Component A, shown live in a UI.
+Tracing lives in the runner, exactly as in Component A — `src/adk_agent/tui.py`
+calls `setup_adk_tracing()` (from `src/shared/otel_setup.py`) before importing
+any `google.adk` component; `agent.py` stays tracing-free.
 
-> **Tracing note:** `adk web` has its *own* in-UI trace panel; it does **not**
-> log to our MLflow `workflow-adk` experiment (our OpenInference/OTLP tracing
-> lives in `src/adk_agent/run_traced.py`, which `adk web` doesn't use). To see
-> the ADK run as an MLflow trace instead, use the Component A runner:
-> `uv run python -m src.adk_agent.run_traced "Which country has the most customers?"`.
-> Two windows onto the same workflow: `adk web` for interactive step-watching,
-> MLflow for the persisted trace.
+### Optional: ADK's built-in web UI (`adk web`)
+
+For a richer, mouse-driven interface you can also use ADK's own dev UI:
+
+```bash
+bash scripts/run_adk_web.sh          # -> http://127.0.0.1:8000, pick "adk_agent"
+```
+
+It has a built-in **Events / Trace** panel that shows the same
+`plan → fetch_data → analyze → format` delegation. Two caveats:
+
+- **It does not log to our MLflow.** `adk web` runs `agent.py` through its own
+  runner and never calls `setup_adk_tracing()`, so nothing lands in
+  `workflow-adk`. Its trace panel is self-contained. **Use `run_adk_tui.sh`
+  when you want the MLflow trace** (or the Component A runner
+  `uv run python -m src.adk_agent.run_traced "..."`).
+- **Run it via the script, not bare `adk web src`.** `adk web` puts `src/` on
+  the import path and loads `adk_agent` as a *top-level* package, but
+  `adk_agent/agent.py` imports shared code as `from src.shared import config`,
+  which needs the **repo root** on the path too — plain `adk web src` fails with
+  `ModuleNotFoundError: No module named 'src'`. `run_adk_web.sh` exports
+  `PYTHONPATH=<repo root>` to fix it. (The dropdown also lists `langchain_agent`
+  because it has an `agent.py`; it isn't an ADK agent — ignore it.)
 
 ## step in chat ⇄ span in trace
 
@@ -131,21 +150,21 @@ The whole point: what you *watch* interactively maps one-to-one to what you
 | ADK `plan/fetch_data/analyze/format` steps | nested `AGENT` spans under `invocation [workflow]` |
 | ADK tool call inside `fetch_data` | a `TOOL` span under that sub-agent's `call_llm` |
 
-## Design note: why two UIs
+## Design note: why TUIs
 
-- **ADK ships a UI; LangChain doesn't.** `adk web` gives a chat + step/trace
-  panel with zero code. LangChain's nearest turnkey equivalent, LangGraph
-  Studio, is a LangChain-hosted web app that requires a **LangSmith login** and
-  points at a local server — an external account dependency that breaks the
-  "clone and run locally" promise of this repo. So we skip it and build a
-  ~90-line terminal chat instead.
-- **A single custom UI (e.g. Chainlit) would mean re-implementing** session
-  handling and per-step rendering by hand — plumbing we'd own, re-creating what
-  `adk web` already provides for free. Not worth it for a teaching artifact
-  meant to stay small.
-- The result is asymmetric on purpose: **each framework in its natural
-  interaction surface**, both local, both tracing to MLflow (LangChain
-  directly; ADK via the Component A runner).
+- **A matched pair beats a mismatched pair.** A tiny Rich terminal chat per
+  framework (`~90` lines each) shows the mechanics *and* wires up our MLflow
+  tracing, symmetrically. `adk web` is lovely but ADK-only and doesn't feed our
+  MLflow; LangChain's nearest web equivalent, LangGraph Studio, is a
+  LangChain-hosted UI that needs a **LangSmith login** — an external account
+  that breaks the "clone and run locally" promise. TUIs sidestep both.
+- **A single custom web UI (e.g. Chainlit) would mean re-implementing** session
+  handling and per-step rendering by hand, plus solving cross-framework tracing
+  coexistence in one process — plumbing we'd own. Not worth it for a teaching
+  artifact meant to stay small.
+- The result: **each framework in a matching terminal chat**, both local, both
+  tracing to MLflow — with `adk web` available as an optional richer view for
+  the ADK side.
 
 ## The `destructiveHint` annotation
 
