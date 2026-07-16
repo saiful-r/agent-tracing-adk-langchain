@@ -14,7 +14,7 @@ def _local_data_agent() -> LlmAgent:
     toolset = ToolboxToolset(config.TOOLBOX_URL, toolset_name="northwind")
     return LlmAgent(
         name="fetch_data",
-        model=config.MODEL_REASONING,
+        model=config.MODEL_REASONING_GW,
         instruction="Fetch the data needed to answer, using the Northwind tools.",
         tools=[toolset],
         output_key="data",
@@ -24,20 +24,20 @@ def _local_data_agent() -> LlmAgent:
 def build_root(data_agent=None) -> SequentialAgent:
     plan = LlmAgent(
         name="plan",
-        model=config.MODEL_LITE,
+        model=config.MODEL_LITE_GW,
         instruction="Restate the user's question as a concise data-fetch plan.",
         output_key="plan",
     )
     fetch = data_agent or _local_data_agent()
     analyze = LlmAgent(
         name="analyze",
-        model=config.MODEL_REASONING,
+        model=config.MODEL_REASONING_GW,
         instruction="Analyze {data} to answer the question. Be precise.",
         output_key="analysis",
     )
     fmt = LlmAgent(
         name="format",
-        model=config.MODEL_LITE,
+        model=config.MODEL_LITE_GW,
         instruction="Format {analysis} as a short, clear answer.",
     )
     # A real injected data_agent (Component C's RemoteA2aAgent) is a BaseAgent,

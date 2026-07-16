@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from google.adk.models.lite_llm import LiteLlm
 
 from dotenv import load_dotenv
 
@@ -37,3 +38,17 @@ DB_PATH = ROOT / "data" / "northwind.sqlite"
 # google-genai client from the environment; loading the .env above is what
 # makes it available. GEMINI_API_KEY also works but is redundant with
 # GOOGLE_API_KEY (google-genai prefers GOOGLE_API_KEY and warns if both set).
+
+LITELLM_MASTER_KEY = os.getenv("LITELLM_MASTER_KEY")
+LITELLM_BASE_URL = os.getenv("LITELLM_BASE_URL")
+
+# --- LiteLLM Model Gateway ---
+def gw(route: str) -> LiteLlm:
+    return LiteLlm(
+        model=f"litellm_proxy/{route}",
+        api_base=LITELLM_BASE_URL,
+        api_key=LITELLM_MASTER_KEY
+    )
+
+MODEL_LITE_GW = gw("gemini-3.1-flash-lite")
+MODEL_REASONING_GW = gw("gemini-3.5-flash")

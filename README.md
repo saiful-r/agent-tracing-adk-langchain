@@ -16,8 +16,11 @@ and seeing how little code it takes to turn tracing on in each framework.
 
 - [`uv`](https://docs.astral.sh/uv/) installed (manages the Python
   environment and runs commands via `uv run`).
-- A `GOOGLE_API_KEY` in a `.env` file at the project root (used by both
-  agents to call Gemini models).
+- A `GOOGLE_API_KEY` in a `.env` file at the project root (used by the
+  **LangChain** agent to call Gemini directly).
+- A running **LiteLLM proxy** with `LITELLM_BASE_URL` + `LITELLM_MASTER_KEY`
+  in the same `.env` — the **ADK** agent routes its model calls through this
+  gateway instead of calling Gemini directly (see the note below).
 - Nothing else to install by hand — the MCP Toolbox binary is downloaded
   automatically the first time you run it (see below).
 
@@ -36,12 +39,23 @@ explicit path — from the repo root, regardless of which directory you run from
 | `A2A_SERVER_URL` | `config.A2A_SERVER_URL` | `http://127.0.0.1:9999` |
 | `MODEL_REASONING` | `config.MODEL_REASONING` | `gemini-3.5-flash` |
 | `MODEL_LITE` | `config.MODEL_LITE` | `gemini-3.1-flash-lite` |
+| `LITELLM_BASE_URL` | `config.LITELLM_BASE_URL` | — (required for the ADK agent) |
+| `LITELLM_MASTER_KEY` | `config.LITELLM_MASTER_KEY` | — (required for the ADK agent) |
 
 Notes:
 
 - **Only `GOOGLE_API_KEY` is needed for the Gemini key.** `GEMINI_API_KEY` also
   works but is redundant — google-genai prefers `GOOGLE_API_KEY` and warns if
   both are set.
+- **The ADK agent goes through a LiteLLM proxy gateway.** `config.py` builds two
+  gateway models — `MODEL_LITE_GW` and `MODEL_REASONING_GW` — via a small `gw()`
+  helper that wraps ADK's `LiteLlm` (`litellm_proxy/<route>` pointed at
+  `LITELLM_BASE_URL` with `LITELLM_MASTER_KEY`). The ADK sub-agents use these;
+  the LangChain agent still calls Gemini directly with `GOOGLE_API_KEY`. The
+  route names (`gemini-3.1-flash-lite`, `gemini-3.5-flash`) **must match models
+  registered on your proxy** — a mismatch fails as an "Invalid model name" error
+  from the proxy. `LITELLM_BASE_URL`/`LITELLM_MASTER_KEY` have no defaults, so if
+  they're unset the ADK agent fails to import.
 - **You do *not* need a second `.env` inside `src/adk_agent/`.** ADK's `adk web`
   loads `.env` by walking *up* from the agent folder to the filesystem root, so
   it finds this same repo-root `.env`. (If you put one in `src/adk_agent/.env`,
@@ -166,15 +180,43 @@ You: What about France?
 You: And which of those two has more?
 ```
 
-**ADK web** (pick `adk_agent`) — a `plan → fetch_data → analyze → format`
-workflow, so "which / compare / most / fewest" questions make the sub-agents do
-visible work you can watch in the Events/Trace panel:
+**ADK** (`run_adk_tui.sh`, or `adk web` → pick `adk_agent`) — a
+`plan → fetch_data → analyze → format` workflow, so "which / compare / most /
+fewest / rank" questions make the sub-agents do visible work you can watch in the
+trace (or the Events panel in `adk web`). The pipeline shines on analytics that
+need a fetch step *and* a reasoning step over the result:
+
+*Superlatives & ranking (one country dimension):*
 
 ```
 Which country has the most customers?
-Compare the number of customers in Germany, France, and the UK.
 Which country in Europe has the fewest customers?
+Rank the top 5 countries by number of customers.
+List every country that has more than 5 customers.
 ```
+
+*Comparisons (analyze weighs several fetched numbers):*
+
+```
+Compare the number of customers in Germany, France, and the UK.
+Which has more customers: Germany or the USA — and by how many?
+Do France and Spain together have more customers than Germany alone?
+```
+
+*Order & product lookups (drill into one record):*
+
+```
+What are the order details for order 10248?
+How many line items are on order 10248, and which product costs the most?
+Search for products with "sauce" in the name and list them.
+```
+
+These map cleanly onto the three Northwind tools
+(`list-customers-by-country`, `search-products`, `get-order-details`). Questions
+that need a dimension the tools don't expose (e.g. "how many products are in the
+Beverages *category*") will make `fetch_data` guess or fall back to the model's
+own knowledge — a useful thing to *watch* happen in the trace, but not a reliable
+answer.
 
 After any run, open MLflow → `data-query-langchain` or `workflow-adk` → the
 newest trace, and match the chat steps to the spans.
